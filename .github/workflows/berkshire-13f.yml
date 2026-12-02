@@ -1,0 +1,55 @@
+name: Carteira da Berkshire (13F)
+# dez/2026: grava em dados/berkshire/ as posições da Berkshire Hathaway informadas à SEC no
+# formulário 13F (todo trimestre, até 45 dias depois do fim do trimestre), desde 2013.
+# Usado pela Sala Buffett do G20 Hub (buffett.html#carteira).
+# Roda sozinho de segunda a sexta às 21h15 (horário de Brasília) e também pelo botão
+# "Run workflow" na aba Actions. Só grava e publica se apareceu entrega nova.
+on:
+  schedule:
+    - cron: '15 0 * * 2-6'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  carteira:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Ler os 13F da Berkshire na SEC
+        run: python scripts/berkshire_13f.py
+      - name: Gravar no repositório (só se mudou)
+        id: gravar
+        run: |
+          git config user.name "G20 Carteira da Berkshire"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dados/berkshire
+          if git diff --cached --quiet; then
+            echo "mudou=nao" >> "$GITHUB_OUTPUT"
+            echo "Nenhuma entrega nova."
+          else
+            git commit -m "Carteira da Berkshire: 13F de $(python -c "import json;print(json.load(open('dados/berkshire/13f.json'))['tri'][0]['p'])")"
+            git pull --rebase origin main
+            git push origin HEAD:main
+            echo "mudou=sim" >> "$GITHUB_OUTPUT"
+          fi
+      # Envio feito por esta tarefa não dispara o deploy normal: publica aqui mesmo
+      - if: steps.gravar.outputs.mudou == 'sim'
+        uses: actions/configure-pages@v4
+      - if: steps.gravar.outputs.mudou == 'sim'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - if: steps.gravar.outputs.mudou == 'sim'
+        id: deployment
+        uses: actions/deploy-pages@v4
