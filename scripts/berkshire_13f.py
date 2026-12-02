@@ -27,7 +27,19 @@ RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SAIDA = os.path.join(RAIZ, 'dados', 'berkshire')
 DESDE = '2013-06-30'
 # Ajustes manuais: CUSIP -> ticker quando o OpenFIGI não resolve ou devolve a classe errada
-FIXO = {}
+FIXO = {   # dez/2026: empresas que o OpenFIGI não resolve (fora da bolsa americana hoje, sede fora dos EUA ou classes especiais)
+    '00507V109': 'ATVI', 'G0176J109': 'ALLE', 'G0403H108': 'AON', 'G0750C108': 'AXTA', '067901108': 'GOLD',
+    '16117M305': 'CHTR', '167250109': 'CBI', 'H1467J104': 'CB', '25490A309': 'DTV', '25470M109': 'DISH',
+    '30219G108': 'ESRX', '30231G102': 'XOM', '369604103': 'GE', '37733W105': 'GSK', '50076Q106': 'KRFT',
+    '523768109': 'LEE', 'G5480U104': 'LBTYA', 'G5480U120': 'LBTYK', 'G5480U138': 'LILA', 'G5480U153': 'LILAK',
+    'G9001E102': 'LILA', 'G9001E128': 'LILAK', '531229854': 'FWONK', '531229722': 'LLYVK', '531229748': 'LLYVA',
+    '531229789': 'LSXMK', '531229813': 'LSXMA', '531229102': 'LMCA', '531229300': 'LMCK', '531229409': 'LSXMA',
+    '531229607': 'LSXMK', '531229870': 'FWONA', '584404107': 'MEG', '58441K100': 'MEG', '61166W101': 'MON',
+    '637071101': 'NOV', 'G6693N103': 'NU', 'G6683N103': 'NU', '92556H206': 'PARA', '740189105': 'PCP',
+    '756577102': 'RHT', 'G7709Q104': 'RPRX', '82968B103': 'SIRI', '85571Q102': 'STRZA', 'G85158106': 'STNE',
+    '862121100': 'STOR', '881624209': 'TEVA', '891027104': 'TMK', '90130A101': 'FOXA', '903293405': 'USG',
+    '92553P201': 'VIAB', '92927K102': 'WBC', '939640108': 'WPO',
+}
 
 
 def pedir(url, dados=None, cab=None, tentativas=4):
@@ -121,7 +133,8 @@ def tickers(cusips, cache):
             continue
         for c, r in zip(lote, res):
             d = (r.get('data') or [{}])[0]
-            cache[c] = (d.get('ticker') or '').replace('/', '.')
+            if d.get('ticker'):
+                cache[c] = d['ticker'].replace('/', '.')
         time.sleep(2.6)   # sem chave: até 25 pedidos por minuto
     return {c: FIXO.get(c, cache.get(c, '')) for c in cusips}
 
