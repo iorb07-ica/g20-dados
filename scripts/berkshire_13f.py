@@ -192,6 +192,45 @@ def main():
         open(arq, 'w').write(novo)
         print('Gravado', arq, len(saida['tri']), 'trimestres,', len(emp), 'empresas')
     json.dump(cache, open(arq_cache, 'w'), ensure_ascii=False, indent=0, sort_keys=True)
+    gravar_ultimo(saida)
+
+
+def gravar_ultimo(saida):
+    """dez/2026: resumo pequeno do trimestre mais recente (ultimo.json, ~2 KB), lido pelo sino e pelo
+    Hubble do G20 Hub sem baixar o 13f.json inteiro. Desdobramento (2:1, 3:1...) não conta como compra."""
+    tri, emp = saida['tri'], saida['emp']
+    if not tri:
+        return
+    t, ant = tri[0], (tri[1] if len(tri) > 1 else None)
+    ap = {x[0]: x for x in ant['pos']} if ant else {}
+    def nome(c):
+        e = emp.get(c, ['', '', ''])
+        return [e[1] or '', e[0]]
+    mov = {'novas': [], 'mais': [], 'menos': [], 'zerou': []}
+    for c, v, q in t['pos']:
+        if not ant:
+            break
+        a = ap.get(c)
+        if not a:
+            mov['novas'].append(nome(c) + [v])
+            continue
+        if not a[2]:
+            continue
+        r = q / a[2]
+        if any(abs(r - n) < n * 0.001 for n in (2, 3, 4, 5, 10, 20)) or abs(r - 1) < 0.001:
+            continue
+        mov['mais' if r > 1 else 'menos'].append(nome(c) + [v, round((r - 1) * 100, 1)])
+    if ant:
+        atual = {x[0] for x in t['pos']}
+        mov['zerou'] = [nome(c) + [v] for c, v, q in ant['pos'] if c not in atual]
+    top = [nome(c) + [v, round(v / t['total'] * 100, 1) if t['total'] else 0] for c, v, q in t['pos'][:5]]
+    u = {'p': t['p'], 'e': t['e'], 'e2': t.get('e2', ''), 'url': t['url'], 'total': t['total'], 'n': len(t['pos']),
+         'ant': ant['p'] if ant else '', 'top': top, **mov}
+    arq = os.path.join(SAIDA, 'ultimo.json')
+    novo = json.dumps(u, ensure_ascii=False, separators=(',', ':'))
+    if not os.path.exists(arq) or open(arq).read() != novo:
+        open(arq, 'w').write(novo)
+        print('Gravado', arq)
 
 
 if __name__ == '__main__':
