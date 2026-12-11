@@ -12,7 +12,7 @@ gratuito, atualizado todo dia) e grava, na pasta dados/tesouro/:
 Roda pela tarefa automática .github/workflows/tesouro-precos.yml.
 Só biblioteca padrão do Python: nada para instalar.
 """
-import csv, io, json, os, sys, urllib.request, datetime
+import csv, io, json, os, sys, time, http.client, urllib.request, datetime
 
 URL = ('https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/'
        'resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv')
@@ -39,10 +39,26 @@ def iso(br):
     return f'{a}-{m}-{d}'
 
 
+# dez/2026: o site do Tesouro Transparente às vezes derruba a conexão ("Connection reset by
+# peer", "Remote end closed connection"). Antes o robô desistia na primeira; agora espera
+# e tenta de novo até 4 vezes no total, e só falha se todas derem errado.
+ESPERAS = (0, 30, 90, 180)
+
+
 def baixar():
     req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (Plataforma G20)'})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        bruto = r.read()
+    for n, espera in enumerate(ESPERAS, 1):
+        if espera:
+            print(f'tentando de novo em {espera}s')
+            time.sleep(espera)
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                bruto = r.read()
+            break
+        except (OSError, http.client.HTTPException) as e:
+            print(f'tentativa {n} de {len(ESPERAS)} falhou: {e}')
+            if n == len(ESPERAS):
+                raise
     for enc in ('utf-8-sig', 'latin-1'):
         try:
             return bruto.decode(enc)

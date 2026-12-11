@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url || steps.deployment3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,6 +51,21 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
+      # dez/2026: às vezes o GitHub ainda não enxerga o pacote recém-enviado ("No artifacts
+      # named github-pages") ou recusa a publicação ("Deployment failed, try again later").
+      # Em vez de ficar vermelho, espera e tenta de novo até duas vezes.
       - if: steps.gravar.outputs.mudou == 'sim'
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - if: steps.deployment.outcome == 'failure'
+        id: deployment2
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deployment2.outcome == 'failure'
+        run: sleep 120
+      - if: steps.deployment2.outcome == 'failure'
+        id: deployment3
         uses: actions/deploy-pages@v4
