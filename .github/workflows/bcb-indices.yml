@@ -76,3 +76,8 @@ jobs:
         run: |
           echo "::error::${{ steps.baixar.outputs.falhas }} série(s) do Banco Central falharam hoje. Os arquivos delas ficaram como estavam; a rodada de amanhã tenta de novo."
           exit 1
+      # jan/2027: a B3 recusou todos os índices (ex.: erro 403). Antes isso terminava verde e ninguém via.
+      - if: always() && steps.baixar.outputs.b3_recusou == 'sim'
+        run: |
+          echo "::error::A B3 recusou todos os índices (IBOV, IFIX, IDIV, SMLL) nesta rodada. O Ibovespa usa a reserva do Yahoo; os outros ficaram como estavam."
+          exit 1

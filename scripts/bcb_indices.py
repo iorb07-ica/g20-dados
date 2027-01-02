@@ -304,8 +304,51 @@ def _num_br(v):
         return None
 
 
+# jan/2027: reserva do Ibovespa quando a B3 não responde. IFIX, IDIV e SMLL ainda não têm reserva.
+YAHOO_INDICE = {'IBOV': '%5EBVSP'}
+URL_YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart/{t}?range=1mo&interval=1d'
+
+
+def yahoo_fechamentos(idx, agora=None):
+    """{aaaa-mm-dd: fechamento} dos últimos 30 dias pelo Yahoo, sem o pregão ainda em andamento."""
+    agora = agora or datetime.datetime.now(datetime.timezone.utc)
+    req = urllib.request.Request(URL_YAHOO.format(t=YAHOO_INDICE[idx]), headers=CABECALHOS)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        res = json.loads(r.read().decode('utf-8'))['chart']['result'][0]
+    brt = datetime.timezone(datetime.timedelta(hours=-3))
+    local = agora.astimezone(brt)
+    out = {}
+    for ts, v in zip(res.get('timestamp') or [], res['indicators']['quote'][0].get('close') or []):
+        d = datetime.datetime.fromtimestamp(ts, brt).date()
+        if not v or v <= 0 or d > local.date() or (d == local.date() and local.hour < 19):
+            continue
+        out[d.isoformat()] = float(v)
+    return out
+
+
+def completar_pela_reserva(idx, caminho):
+    """Só acrescenta os dias que faltam depois do último já gravado; nunca troca número da B3.
+    Quando a B3 volta, a rodada normal confere os mesmos dias e fica valendo o número dela."""
+    antigo = ler(caminho) or {}
+    dados = antigo.get('dados') or []
+    if not dados:
+        raise RuntimeError('sem base anterior para completar')
+    ult_d, ult_v = dados[-1][0], float(dados[-1][1])
+    fech = yahoo_fechamentos(idx)
+    # o Yahoo precisa bater com a B3 no último dia gravado (0,5%); senão, não dá para confiar
+    if ult_d not in fech or abs(fech[ult_d] / ult_v - 1) > 0.005:
+        raise RuntimeError(f'Yahoo não confere com a B3 em {ult_d}')
+    novos = [[d, f'{fech[d]:.2f}'] for d in sorted(fech) if d > ult_d]
+    if novos:
+        gravar(caminho, dict(antigo, fonte='B3 (últimos dias: Yahoo)', atualizado=agora_utc(),
+                             ate=novos[-1][0], dados=dados + novos))
+    return len(novos)
+
+
 def b3_atualizar_indices(hoje):
-    """Grava dados/bcb/b3-indice-XXX.json com o fechamento diário de cada índice da B3."""
+    """Grava dados/bcb/b3-indice-XXX.json com o fechamento diário de cada índice da B3.
+    Devolve a lista dos índices que a B3 não entregou."""
+    recusados = []
     for idx, desde in B3_INDICES.items():
         caminho = os.path.join(SAIDA, f'b3-indice-{idx}.json')
         antigo = ler(caminho) or {}
@@ -344,13 +387,21 @@ def b3_atualizar_indices(hoje):
                 time.sleep(0.5)
             if not pontos:
                 raise RuntimeError('nenhum fechamento encontrado')
-            if novos:
+            if novos or (antigo.get('fonte') or 'B3') != 'B3':
                 datas = sorted(pontos)
                 gravar(caminho, {'indice': idx, 'fonte': 'B3', 'atualizado': agora_utc(), 'ate': datas[-1],
                                  'dados': [[d, pontos[d]] for d in datas]})
             print(f'B3 índice {idx}: ok, {len(pontos)} dias, até {max(pontos)}, {novos} novos')
         except Exception as e:
-            print(f'::warning::B3 índice {idx}: falhou ({str(e)[:220]}); fica como estava')
+            recusados.append(idx)
+            try:
+                if idx not in YAHOO_INDICE:
+                    raise RuntimeError('sem reserva')
+                n = completar_pela_reserva(idx, caminho)
+                print(f'::warning::B3 índice {idx}: falhou ({str(e)[:160]}); usada a reserva Yahoo, {n} dia(s) novo(s)')
+            except Exception as e2:
+                print(f'::warning::B3 índice {idx}: falhou ({str(e)[:160]}); reserva: {str(e2)[:120]}; fica como estava')
+    return recusados
 
 
 def cdi_b3_ou_aprox():
@@ -512,8 +563,9 @@ def main():
         b3_atualizar_cdi(hoje)
     except Exception as e:
         print(f'::warning::B3 (taxa DI): erro inesperado ({str(e)[:200]})')
+    recusados = list(B3_INDICES)
     try:
-        b3_atualizar_indices(hoje)
+        recusados = b3_atualizar_indices(hoje)
     except Exception as e:
         print(f'::warning::B3 índices: erro inesperado ({str(e)[:200]})')
     resumo, falhas, conferidas, por_reserva = {}, [], [], []
@@ -544,6 +596,7 @@ def main():
     if saida:
         with open(saida, 'a') as f:
             f.write(f'falhas={len(falhas)}\n')
+            f.write(f'b3_recusou={"sim" if len(recusados) == len(B3_INDICES) else "nao"}\n')
     print(f'Fim: {len(conferidas)} de {len(SERIES)} séries em dia '
           f'({len(conferidas) - len(por_reserva)} pelo BCB ou sem novidade, {len(por_reserva)} pela reserva); '
           f'{len(falhas)} falharam.')

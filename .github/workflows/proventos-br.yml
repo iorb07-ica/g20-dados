@@ -40,9 +40,11 @@ jobs:
       cancel-in-progress: false
     outputs:
       mudou: ${{ steps.gravar.outputs.mudou }}
+      b3_recusou: ${{ steps.montar.outputs.b3_recusou }}
     steps:
       - uses: actions/checkout@v7
       - name: Montar a base
+        id: montar
         env:
           MODO: ${{ inputs.modo || 'atualizar' }}
           TICKERS: ${{ inputs.tickers }}
@@ -107,3 +109,13 @@ jobs:
       - if: steps.deployment2.outcome == 'failure'
         id: deployment3
         uses: actions/deploy-pages@v5
+  # jan/2027: a B3 recusou os pedidos (ex.: erro 403). Fica vermelho para o vigia avisar; é uma tarefa
+  # separada para não impedir a publicação da agenda de pagamentos.
+  aviso:
+    needs: [carga, publicar]
+    if: always() && needs.carga.outputs.b3_recusou == 'sim'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::A B3 recusou os pedidos de proventos nesta rodada. A base ficou como estava; a próxima rodada tenta de novo."
+          exit 1

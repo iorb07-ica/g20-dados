@@ -828,15 +828,32 @@ async function atualizarTudo(extra) {
   const acoes = Object.keys(ativos).filter(t => ativos[t].t === 'acao');
   const fundos = Object.keys(ativos).filter(t => ativos[t].t !== 'acao');
   const porRaiz = {}; acoes.forEach(t => (porRaiz[t.slice(0, 4)] ||= []).push(t));
-  let nA = 0, nF = 0, novos = 0, falhas = 0;
+  let nA = 0, nF = 0, novos = 0, falhas = 0, feitos = 0, seguidas = 0;
+  // jan/2027: se a B3 recusa tudo (ex.: 403), para depois de 25 falhas seguidas em vez de insistir
+  // em mais de 900 ativos, e avisa o workflow, que fica vermelho.
+  const LIMITE_SEGUIDAS = 25;
+  const ok = () => { feitos++; seguidas = 0; };
+  const falhou = (q, e) => { feitos++; falhas++; seguidas++; if (falhas < 30) relatorio.erros.push(`${q}: ${e.message}`); };
+  const b3Fora = () => seguidas >= LIMITE_SEGUIDAS;
+  const avisarB3 = () => {
+    const recusou = b3Fora() || (feitos >= LIMITE_SEGUIDAS && falhas > feitos / 2);
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `b3_recusou=${recusou ? 'sim' : 'nao'}\n`);
+    return recusou;
+  };
   for (const [raiz, tks] of Object.entries(porRaiz)) {
     if (tempoAcabou()) return true;
-    try { nA += await atualizarEmpresa(raiz, tks); } catch (e) { falhas++; if (falhas < 30) relatorio.erros.push(`${raiz}: ${e.message}`); }
+    try { nA += await atualizarEmpresa(raiz, tks); ok(); } catch (e) { falhou(raiz, e); }
+    if (b3Fora()) break;
   }
-  if (fundos.length) await sessaoFnet().catch(() => {});
-  for (const tk of fundos) {
+  if (fundos.length && !b3Fora()) await sessaoFnet().catch(() => {});
+  if (!b3Fora()) for (const tk of fundos) {
     if (tempoAcabou()) return true;
-    try { nF += await atualizarFundoDia(tk); } catch (e) { falhas++; if (falhas < 30) relatorio.erros.push(`${tk}: ${e.message}`); }
+    try { nF += await atualizarFundoDia(tk); ok(); } catch (e) { falhou(tk, e); }
+    if (b3Fora()) break;
+  }
+  if (avisarB3()) {
+    extra.push(`**A B3 recusou os pedidos: ${falhas} falhas em ${feitos} ativos consultados. Ações alteradas ${nA}, fundos alterados ${nF}. A base ficou como estava; a próxima rodada tenta de novo.**`);
+    return false;
   }
   // estreias: empresas e fundos negociados que ainda não estão na base
   try {
